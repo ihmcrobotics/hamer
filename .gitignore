@@ -152,3 +152,6 @@ dmypy.json
 /data/
 
 *.zip
+
+# Weights of hamer_inference
+/weights/

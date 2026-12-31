@@ -1,3 +1,19 @@
+> [!NOTE]
+> This fork adds the package `hamer_inference`: hand poses with the released weights in plain PyTorch and NumPy. Detectron2, MMCV, ViTPose, PyTorch Lightning, smplx and chumpy are not needed. It takes a box around each hand, so finding the hands is up to the caller. The original code is unchanged.
+>
+> ```bash
+> pip install -e .
+> python -m hamer_inference.download   # reads the archive of 6 GB, keeps 1.3 GB in weights/
+> ```
+> ```python
+> from hamer_inference import HandEstimator, HandModel
+>
+> estimator = HandEstimator("weights/hamer_weights.pt")
+> hand = estimator.estimate(rgb, [(left, top, right, bottom)], [is_right], K)[0]
+> joints, vertices = HandModel("MANO_RIGHT.pkl").points(hand)   # in meters, in the frame of the camera
+> ```
+> `MANO_RIGHT.pkl` has to be downloaded from the [MANO website](https://mano.is.tue.mpg.de) after registering. MANO may be used for non-commercial research only.
+
 # HaMeR: Hand Mesh Recovery
 Code repository for the paper:
 **Reconstructing Hands in 3D with Transformers**

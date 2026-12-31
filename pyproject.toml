@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hamer-inference"
+version = "1.0.0"
+description = "Hand poses with HaMeR, in plain PyTorch and NumPy"
+requires-python = ">=3.10"
+license = { file = "LICENSE.md" }
+dependencies = ["numpy", "opencv-python-headless", "scipy", "torch>=2.1"]
+
+[tool.setuptools]
+packages = ["hamer_inference"]
