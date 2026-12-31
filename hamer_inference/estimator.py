@@ -1,4 +1,6 @@
 """Finds the pose of hands in an image, given a box around each hand."""
+from dataclasses import replace
+
 import cv2
 import numpy as np
 import torch
@@ -9,6 +11,7 @@ from .networks import Hamer
 
 CROP = 256                # pixels
 ROOM = 2.0                # the crop is this much larger than the box around the hand
+FAR_CAMERA = 5000.0       # focal length in pixels of the crop, of the camera that the network assumes
 _MEAN = torch.tensor([0.485, 0.456, 0.406])[:, None, None]
 _SPREAD = torch.tensor([0.229, 0.224, 0.225])[:, None, None]
 
@@ -49,6 +52,41 @@ def _to_matrices(numbers):
     return torch.stack([first, second, torch.linalg.cross(first, second)], dim=-1)
 
 
+def _turn_towards(x, y, camera):
+    """The rotation from straight ahead to the direction in which the camera sees a pixel"""
+    ray = np.array([(x - camera[0, 2]) / camera[0, 0], (y - camera[1, 2]) / camera[1, 1], 1.0])
+    ray /= np.linalg.norm(ray)
+    axis = np.cross([0.0, 0.0, 1.0], ray)
+    length = np.linalg.norm(axis)
+    return cv2.Rodrigues(axis / max(length, 1e-12) * np.arctan2(length, ray[2]))[0]
+
+
+def _put_in_view(hand, seen, square, camera, model):
+    """
+    The network looks at every hand straight on and from far away. Turn the hand to where it really is in the
+    view, and find the position at which its joints appear in the same pixels with the real camera.
+    `seen` is the camera of the crop: the size of the hand and its place.
+    """
+    x, y, side = square
+    size, dx, dy = max(seen[0], 1e-3), seen[1] if hand.is_right else -seen[1], seen[2]
+    joints = model.points(hand)[0]  # still at the origin
+    depth = joints[:, 2] + 2 * FAR_CAMERA / (CROP * size)
+    pixels = (x, y) + FAR_CAMERA * (joints[:, :2] + (dx, dy)) / depth[:, None] * side / CROP
+
+    turn = _turn_towards(x, y, camera)
+    if not hand.is_right:
+        turn = turn * np.outer((-1, 1, 1), (-1, 1, 1))  # the same turn for the mirror image
+    rotations = hand.rotations.copy()
+    rotations[0] = turn @ rotations[0]
+    hand = replace(hand, rotations=rotations)
+    joints = model.points(hand)[0]
+    rays = (pixels - camera[[0, 1], 2]) / camera[[0, 1], [0, 1]]
+    ones, zeros = np.ones(len(joints)), np.zeros(len(joints))
+    sums = np.concatenate([np.stack([ones, zeros, -rays[:, 0]], axis=1), np.stack([zeros, ones, -rays[:, 1]], axis=1)])
+    wanted = (rays * joints[:, 2:] - joints[:, :2]).T.ravel()
+    return replace(hand, position=np.linalg.lstsq(sums, wanted, rcond=None)[0])
+
+
 class HandEstimator:
     def __init__(self, weights, device=None):
         """`weights` is the file that `python -m hamer_inference.download` makes, or hamer.ckpt."""
@@ -65,12 +103,13 @@ class HandEstimator:
         self._network.to(device)
 
     @torch.inference_mode()
-    def estimate(self, image, boxes, is_right, camera):
+    def estimate(self, image, boxes, is_right, camera, model):
         """
         image: height x width x 3, RGB, 8 bits
         boxes: (left, top, right, bottom) around each hand, in pixels
         is_right: whether each hand is a right one
         camera: 3 x 3 matrix
+        model: a HandModel
         Returns a HandPose for each box. The distance follows from the size of the hand, so it is a guess.
         """
         if not len(boxes):
@@ -84,11 +123,5 @@ class HandEstimator:
         turns = _to_matrices(turns).reshape(len(boxes), 16, 3, 3).cpu().numpy().astype(float)
         shapes, cameras = shapes.cpu().numpy().astype(float), cameras.cpu().numpy().astype(float)
 
-        hands = []
-        for (x, y, side), right, turn, shape, (size, dx, dy) in zip(squares, is_right, turns, shapes, cameras):
-            size = max(size, 1e-3)
-            depth = 2 * np.sqrt(camera[0, 0] * camera[1, 1]) / (side * size)
-            position = np.array([(x - camera[0, 2]) / camera[0, 0] * depth + (dx if right else -dx),
-                                 (y - camera[1, 2]) / camera[1, 1] * depth + dy, depth])
-            hands.append(HandPose(bool(right), turn, shape, position))
-        return hands
+        return [_put_in_view(HandPose(bool(right), turn, shape, np.zeros(3)), seen, square, np.asarray(camera), model)
+                for right, turn, shape, seen, square in zip(is_right, turns, shapes, cameras, squares)]

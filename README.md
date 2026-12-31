@@ -1,5 +1,5 @@
 > [!NOTE]
-> This fork adds the package `hamer_inference`: hand poses with the released weights in plain PyTorch and NumPy. Detectron2, MMCV, ViTPose, PyTorch Lightning, smplx and chumpy are not needed. It takes a box around each hand, so finding the hands is up to the caller. The original code is unchanged.
+> This fork adds the package `hamer_inference`: hand poses with the released weights in plain PyTorch and NumPy. Detectron2, MMCV, ViTPose, PyTorch Lightning, smplx and chumpy are not needed. It takes a box around each hand, so finding the hands is up to the caller. Positions and directions are those in the real camera `K`, not in the far one that the demo assumes. The original code is unchanged.
 >
 > ```bash
 > pip install -e .
@@ -8,9 +8,10 @@
 > ```python
 > from hamer_inference import HandEstimator, HandModel
 >
+> model = HandModel("MANO_RIGHT.pkl")
 > estimator = HandEstimator("weights/hamer_weights.pt")
-> hand = estimator.estimate(rgb, [(left, top, right, bottom)], [is_right], K)[0]
-> joints, vertices = HandModel("MANO_RIGHT.pkl").points(hand)   # in meters, in the frame of the camera
+> hand = estimator.estimate(rgb, [(left, top, right, bottom)], [is_right], K, model)[0]
+> joints, vertices = model.points(hand)   # in meters, in the frame of the camera
 > ```
 > `MANO_RIGHT.pkl` has to be downloaded from the [MANO website](https://mano.is.tue.mpg.de) after registering. MANO may be used for non-commercial research only.
 
